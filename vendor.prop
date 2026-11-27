@@ -85,12 +85,15 @@ vendor.audio.feature.audiozoom.enable=false
 vendor.audio.feature.snd_mon.enable=true
 
 # Bluetooth
-# Si el audio Bluetooth falla (hilo 4PDA #1013), probar persist.bluetooth.a2dp_offload.disabled=true
+# A2DP por hardware (split A2DP). Con la pila Bluetooth de AOSP el chip (cherokee,
+# soc 0x40020150) solo reproduce si el DSP le envia el audio con scrambling; sin el, SBC
+# suena a ruido y AAC no suena. Desactivar el offload en Opciones de desarrollador
+# usa audio_policy_configuration_a2dp_offload_disabled.xml (A2DP por software).
 persist.bluetooth.a2dp_offload.disabled=false
 persist.vendor.bt.aac_frm_ctl.enabled=true
 persist.vendor.qcom.bluetooth.a2dp_offload_cap=sbc-aptx-aptxtws-aptxhd-aac-ldac
 persist.vendor.qcom.bluetooth.enable.splita2dp=true
-persist.vendor.qcom.bluetooth.scram.enabled=false
+persist.vendor.qcom.bluetooth.scram.enabled=true
 persist.vendor.qcom.bluetooth.soc=cherokee
 persist.vendor.qcom.bluetooth.twsp_state.enabled=false
 ro.bluetooth.a2dp_offload.supported=true
