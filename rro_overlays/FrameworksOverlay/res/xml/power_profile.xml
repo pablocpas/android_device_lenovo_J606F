@@ -8,7 +8,7 @@
         <value>4</value>
     </array>
     <array name="cpu.core_speeds.cluster0">
-        <value>614000</value>
+        <value>614400</value>
         <value>864000</value>
         <value>1017600</value>
         <value>1305600</value>
@@ -69,7 +69,9 @@
     <item name="wifi.controller.idle">1.22</item>
     <item name="wifi.controller.rx">121</item>
     <item name="wifi.controller.tx">156</item>
-    <array name="wifi.controller.tx_levels">1    </array>
+    <array name="wifi.controller.tx_levels">
+        <value>1</value>
+    </array>
     <item name="wifi.controller.voltage">3700</item>
     <array name="wifi.batchedscan">
         <value>.0001</value>

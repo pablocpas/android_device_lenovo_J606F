@@ -63,7 +63,9 @@ static int write_cali_to_dsp(char *path, int data) {
     }
 
 exit:
-    close(fd);
+    if (fd >= 0) {
+        close(fd);
+    }
     return ret;
 }
 
@@ -176,7 +178,8 @@ static int aw882xx_start_feedback(struct audio_device *adev, snd_device_t snd_de
     pcm_id = platform_get_pcm_device_id(usecase->id, PCM_CAPTURE);
     if (pcm_id < 0) {
         ALOGE("Invalid pcm device");
-        return -EACCES;
+        ret = -EACCES;
+        goto exit;
     }
 
     aw882xx_dev->aw882xx_pcm = pcm_open(adev->snd_card, pcm_id, PCM_IN, &pcm_config_aw882xx);
@@ -191,6 +194,8 @@ static int aw882xx_start_feedback(struct audio_device *adev, snd_device_t snd_de
         ALOGE("failed to start pcm: %d", ret);
         goto exit;
     }
+
+    return 0;
 
 exit:
     if (aw882xx_dev->aw882xx_pcm) {
@@ -246,12 +251,16 @@ static int aw882xx_set_parameters(__unused struct amplifier_device *device,
 
     ret = str_parms_get_int(parms, "rotation", &val);
     if (ret >= 0) {
+        if (!aw882xx_dev || !aw882xx_dev->adev || !aw882xx_dev->adev->audio_route) {
+            ALOGE("audio_route not initialized");
+            return -EINVAL;
+        }
         switch (val) {
             case 0:
             case 90:
             case 180:
             case 270:
-                sprintf(value, "speaker_spin_%d", val);
+                snprintf(value, sizeof(value), "speaker_spin_%d", val);
                 audio_route_apply_and_update_path(aw882xx_dev->adev->audio_route, value);
                 break;
             default:
@@ -282,16 +291,42 @@ static int aw882xx_set_feedback(__unused struct amplifier_device *device, void *
     return ret;
 }
 
-static int aw882xx_module_open(__unused const struct hw_module_t *module, const char *id,
+static int aw882xx_dev_close(hw_device_t *device) {
+    aw882xx_t *dev = (aw882xx_t *)device;
+    if (!dev) {
+        return 0;
+    }
+    if (dev->aw882xx_pcm) {
+        pcm_close(dev->aw882xx_pcm);
+        dev->aw882xx_pcm = NULL;
+    }
+    if (dev == aw882xx_dev) {
+        aw882xx_dev = NULL;
+    }
+    free(dev);
+    return 0;
+}
+
+static int aw882xx_module_open(const struct hw_module_t *module, const char *id,
                                struct hw_device_t **device) {
     if (strcmp(id, AMPLIFIER_HARDWARE_INTERFACE) != 0) {
         return -EINVAL;
+    }
+
+    if (aw882xx_dev) {
+        ALOGE("amplifier device already open");
+        return -EBUSY;
     }
 
     aw882xx_dev = calloc(1, sizeof(*aw882xx_dev));
     if (!aw882xx_dev) {
         return -ENOMEM;
     }
+
+    aw882xx_dev->ampdev.common.tag = HARDWARE_DEVICE_TAG;
+    aw882xx_dev->ampdev.common.version = AMPLIFIER_DEVICE_API_VERSION_CURRENT;
+    aw882xx_dev->ampdev.common.module = (struct hw_module_t *)module;
+    aw882xx_dev->ampdev.common.close = aw882xx_dev_close;
 
     aw882xx_dev->ampdev.set_parameters = aw882xx_set_parameters;
     aw882xx_dev->ampdev.set_feedback = aw882xx_set_feedback;

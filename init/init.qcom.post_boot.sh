@@ -1003,7 +1003,7 @@ else
             echo 1 > /sys/module/lowmemorykiller/parameters/oom_reaper
         fi
 
-        if [[ "$ProductName" != "bengal"* ]]; then
+        if [[ "$target" != "bengal"* ]]; then
             #bengal has appcompaction enabled. So not needed
             # Set PPR parameters for other targets
             if [ -f /sys/devices/soc0/soc_id ]; then
@@ -1032,7 +1032,7 @@ else
         fi
     fi
 
-    if [[ "$ProductName" == "bengal"* ]]; then
+    if [[ "$target" == "bengal"* ]]; then
         #Set PPR nomap parameters for bengal targets
         echo 1 > /sys/module/process_reclaim/parameters/enable_process_reclaim
         echo 50 > /sys/module/process_reclaim/parameters/pressure_min
@@ -1051,7 +1051,8 @@ else
     # wsf Range : 1..1000 So set to bare minimum value 1.
     echo 1 > /proc/sys/vm/watermark_scale_factor
 
-    configure_zram_parameters
+    # zram0 lo inicializa init.lineage.rc con /vendor/etc/fstab.zram
+    # configure_zram_parameters
 
     configure_read_ahead_kb_values
 

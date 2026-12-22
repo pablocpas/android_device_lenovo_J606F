@@ -10,7 +10,7 @@ index a5c58e1..d3af34a 100644
  #include <cutils/properties.h>
  #include <dirent.h>
  #include <inttypes.h>
-@@ -411,6 +412,58 @@ LedVibratorDevice::LedVibratorDevice() {
+@@ -411,6 +412,68 @@ LedVibratorDevice::LedVibratorDevice() {
  
      snprintf(devicename, sizeof(devicename), "%s/%s", LED_DEVICE, "device/driver");
      mIsLdo = realpath(devicename, devicename) && strstr(devicename, "/qcom,qpnp-vibrator-ldo");
@@ -58,21 +58,32 @@ index a5c58e1..d3af34a 100644
 +    if (!mIsLdo || mVmaxMv <= kLdoMinMv)
 +        return -EINVAL;
 +
-+    if (amplitude < kMinAmplitude)
++    if (amplitude < kMinAmplitude) {
++        mMuted = true;
 +        return off();
++    }
 +
 +    int mv = kLdoMinMv + (int)(amplitude * (mVmaxMv - kLdoMinMv));
 +    mv = std::min(mVmaxMv, mv - (mv - kLdoMinMv) % kLdoStepMv);
 +    snprintf(file, sizeof(file), "%s/%s", LED_DEVICE, "vmax_mv");
 +    snprintf(value, sizeof(value), "%d", mv);
-+    return write_value(file, value);
++    int ret = write_value(file, value);
++    if (ret == 0 && mMuted) {
++        mMuted = false;
++        snprintf(file, sizeof(file), "%s/%s", LED_DEVICE, "state");
++        write_value(file, "1");
++        snprintf(file, sizeof(file), "%s/%s", LED_DEVICE, "activate");
++        write_value(file, "1");
++    }
++    return ret;
  }
  
  int LedVibratorDevice::write_value(const char *file, const char *value) {
-@@ -447,6 +500,11 @@ int LedVibratorDevice::on(int32_t timeoutMs) {
+@@ -447,6 +510,12 @@ int LedVibratorDevice::on(int32_t timeoutMs) {
      char value[32];
      int ret;
  
++    mMuted = false;
 +    /*
 +     * Siempre se enciende: Android llama a on() antes de setAmplitude(), y un toque
 +     * silenciado haria perder la vibracion fuerte siguiente. Si la amplitud nueva
@@ -81,7 +92,7 @@ index a5c58e1..d3af34a 100644
      snprintf(file, sizeof(file), "%s/%s", LED_DEVICE, "state");
      ret = write_value(file, "1");
      if (ret < 0)
-@@ -566,6 +624,8 @@ ndk::ScopedAStatus VibratorOL::getCapabilities(int32_t* _aidl_return) {
+@@ -566,6 +635,8 @@ ndk::ScopedAStatus VibratorOL::getCapabilities(int32_t* _aidl_return) {
      *_aidl_return = IVibrator::CAP_ON_CALLBACK;
  
      if (ledVib.mDetected) {
@@ -90,7 +101,7 @@ index a5c58e1..d3af34a 100644
          ALOGD("QTI Vibrator reporting capabilities: %d", *_aidl_return);
          return ndk::ScopedAStatus::ok();
      }
-@@ -722,8 +782,15 @@ ndk::ScopedAStatus VibratorOL::setAmplitude(float amplitude) {
+@@ -722,8 +793,15 @@ ndk::ScopedAStatus VibratorOL::setAmplitude(float amplitude) {
      uint8_t tmp;
      int ret;
  
@@ -112,7 +123,7 @@ diff --git a/aidl/VibratorOL/Vibrator.h b/aidl/VibratorOL/Vibrator.h
 index 1a4f22a..000bf18 100644
 --- a/aidl/VibratorOL/Vibrator.h
 +++ b/aidl/VibratorOL/Vibrator.h
-@@ -93,10 +93,13 @@ public:
+@@ -93,10 +93,14 @@ public:
      LedVibratorDevice();
      int on(int32_t timeoutMs);
      int off();
@@ -123,6 +134,7 @@ index 1a4f22a..000bf18 100644
      int write_value(const char *file, const char *value);
 +    /* LDO: voltaje maximo del DT (amplitud 1.0) */
 +    int mVmaxMv = 0;
++    bool mMuted = false;
  };
  
  class VibratorOL : public BnVibrator {

@@ -15,11 +15,16 @@ diff --git a/core/java/android/os/FileUtils.java b/core/java/android/os/FileUtil
 index 14005b31903a..31f0ff0d42ea 100644
 --- a/core/java/android/os/FileUtils.java
 +++ b/core/java/android/os/FileUtils.java
-@@ -479,7 +479,6 @@ public final class FileUtils {
+@@ -479,7 +479,11 @@ public final class FileUtils {
                      return copyInternalSpliceSocket(in, out, count, signal, executor, listener);
                  }
              } catch (ErrnoException e) {
 -                throw e.rethrowAsIOException();
++                if (e.errno != android.system.OsConstants.EINVAL
++                        && e.errno != android.system.OsConstants.ENOSYS
++                        && e.errno != android.system.OsConstants.EOPNOTSUPP) {
++                    throw e.rethrowAsIOException();
++                }
              }
          }
 
