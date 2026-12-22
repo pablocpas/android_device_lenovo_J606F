@@ -20,3 +20,6 @@ genfscon sysfs /devices/platform/soc/soc:dock_pogo/extcon   u:object_r:sysfs_ext
 
 # Medidor de bateria mm8013 (hal_health)
 genfscon sysfs /devices/platform/soc/4a80000.i2c/i2c-0/0-0055/power_supply/mm8013    u:object_r:sysfs_batteryinfo:s0
+
+# Bus de la GPU: lo sube el power HAL al tocar (configs/powerhint.json)
+genfscon sysfs /devices/platform/soc/soc:qcom,gpubw/devfreq u:object_r:vendor_sysfs_devfreq:s0

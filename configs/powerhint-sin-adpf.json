@@ -147,6 +147,16 @@
       "ResetOnInit": true
     },
     {
+      "Name": "GPUBusMinFreq",
+      "Path": "/sys/class/devfreq/soc:qcom,gpubw/min_freq",
+      "Values": [
+        "10322",
+        "0"
+      ],
+      "DefaultIndex": 1,
+      "ResetOnInit": true
+    },
+    {
       "Name": "PMQoSCpuDmaLatency",
       "Path": "/dev/cpu_dma_latency",
       "Values": [
@@ -220,6 +230,12 @@
     },
     {
       "PowerHint": "INTERACTION",
+      "Node": "GPUBusMinFreq",
+      "Duration": 0,
+      "Value": "10322"
+    },
+    {
+      "PowerHint": "INTERACTION",
       "Node": "PMQoSCpuDmaLatency",
       "Duration": 0,
       "Value": "44"
@@ -265,6 +281,12 @@
       "Node": "GPUIdleTimer",
       "Duration": 3000,
       "Value": "10000"
+    },
+    {
+      "PowerHint": "LAUNCH",
+      "Node": "GPUBusMinFreq",
+      "Duration": 3000,
+      "Value": "10322"
     },
     {
       "PowerHint": "LAUNCH",

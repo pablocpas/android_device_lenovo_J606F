@@ -55,6 +55,8 @@ both cameras, flashlight, vibration, USB-C, charging, Widevine L1 (with the patc
 
 Not confirmed on hardware yet:
 
+- `frameworks/base/0060`: View based quick settings with the look of the new ones. The Compose panel of
+  Android 16 drops many more frames on this tablet.
 - microSD: the driver for the BH201 bridge was missing up to the 20261110 release. It is now in
   the kernel, but nobody has tested it with a card.
 - LDAC. The dock keyboard charging modes are not ported.

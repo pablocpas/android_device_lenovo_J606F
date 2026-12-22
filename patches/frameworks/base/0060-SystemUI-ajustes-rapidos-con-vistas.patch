@@ -1,0 +1,1370 @@
+diff --git a/packages/SystemUI/res/layout/qs_footer_impl.xml b/packages/SystemUI/res/layout/qs_footer_impl.xml
+index 5e8a8a570..1ec80ac2b 100644
+--- a/packages/SystemUI/res/layout/qs_footer_impl.xml
++++ b/packages/SystemUI/res/layout/qs_footer_impl.xml
+@@ -58,7 +58,7 @@
+                 android:layout_gravity="center_vertical"
+                 android:focusable="true"
+                 android:importantForAccessibility="no"
+-                android:tint="?attr/shadeActive"
++                android:tint="?attr/onSurfaceVariant"
+                 android:visibility="gone" />
+ 
+             <FrameLayout
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/QSAnimator.java b/packages/SystemUI/src/com/android/systemui/qs/QSAnimator.java
+index 0cb695cc3..d70b79fb9 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/QSAnimator.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/QSAnimator.java
+@@ -381,15 +381,11 @@ public class QSAnimator implements QSHost.Callback, PagedTileLayout.PageListener
+                             qqsTranslationYBuilder
+                     );
+ 
+-                    // Secondary labels on tiles not in QQS have two alpha animation applied:
+-                    // * on the tile themselves
+-                    // * on TileLayout
+-                    // Therefore, we use a quadratic interpolator animator to animate the alpha
+-                    // for tiles in QQS to match.
++                    // Tiles in QQS show their secondary label too
+                     quadraticInterpolatorBuilder
+-                            .addFloat(quickTileView.getSecondaryLabel(), "alpha", 0, 1);
++                            .addFloat(quickTileView.getSecondaryLabel(), "alpha", 1, 1);
+                     nonFirstPageAlphaBuilder
+-                            .addFloat(quickTileView.getSecondaryLabel(), "alpha", 0, 0);
++                            .addFloat(quickTileView.getSecondaryLabel(), "alpha", 1, 1);
+ 
+                     mAnimatedQsViews.add(tileView);
+                     mAllViews.add(quickTileView);
+@@ -500,14 +496,7 @@ public class QSAnimator implements QSHost.Callback, PagedTileLayout.PageListener
+             int centerDiff = (tileView.getMeasuredHeight() - mLastQQSTileHeight) / 2;
+             builder.addFloat(tileView.getIcon(), "translationY", -centerDiff, 0);
+             builder.addFloat(tileView.getSecondaryIcon(), "translationY", -centerDiff, 0);
+-            // The labels have different apparent size in QQS vs QS (no secondary label), so the
+-            // translation needs to account for that.
+-            int secondaryLabelOffset = 0;
+-            if (tileView.getSecondaryLabel().getVisibility() == View.VISIBLE) {
+-                secondaryLabelOffset = tileView.getSecondaryLabel().getMeasuredHeight() / 2;
+-            }
+-            int labelDiff = centerDiff - secondaryLabelOffset;
+-            builder.addFloat(tileView.getLabelContainer(), "translationY", -labelDiff, 0);
++            builder.addFloat(tileView.getLabelContainer(), "translationY", -centerDiff, 0);
+             builder.addFloat(tileView.getSecondaryLabel(), "alpha", 0, 0.3f, 1);
+ 
+             alphaDelayedBuilder.addFloat(tileView.getLabelContainer(), "alpha", 0, 1);
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/QSPanel.java b/packages/SystemUI/src/com/android/systemui/qs/QSPanel.java
+index 602f59373..bfa60799d 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/QSPanel.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/QSPanel.java
+@@ -71,6 +71,10 @@ public class QSPanel extends LinearLayout implements Tunable {
+ 
+     @Nullable
+     protected View mBrightnessView;
++    private boolean mBrightnessViewOnTop = true;
++    private boolean mShowBrightnessOnTop = true;
++    private boolean mShowBrightness = true;
++    private boolean mShowBrightnessTunable = true;
+     @Nullable
+     protected BrightnessSliderController mToggleSliderController;
+ 
+@@ -206,14 +210,44 @@ public class QSPanel extends LinearLayout implements Tunable {
+         if (mBrightnessView != null) {
+             removeView(mBrightnessView);
+             mChildrenLayoutTop.remove(mBrightnessView);
+-            mMovableContentStartIndex--;
++            if (mBrightnessViewOnTop) mMovableContentStartIndex--;
++        }
++        mBrightnessViewOnTop = mShowBrightnessOnTop;
++        if (mBrightnessViewOnTop) {
++            addView(view, 0);
++            mMovableContentStartIndex++;
++        } else {
++            addView(view, getBottomBrightnessIndex());
+         }
+-        addView(view, 0);
+         mBrightnessView = view;
+ 
+         setBrightnessViewMargin();
++        updateBrightnessVisibility();
++    }
++
++    /** Below the tiles and their footer, above the media controls. */
++    private int getBottomBrightnessIndex() {
++        View last = mUsingHorizontalLayout ? mHorizontalLinearLayout : mFooter;
++        int index = last == null ? -1 : indexOfChild(last);
++        return index < 0 ? getChildCount() : index + 1;
++    }
+ 
+-        mMovableContentStartIndex++;
++    /** Applies the user settings about the brightness slider. */
++    void setBrightnessSettings(boolean show, boolean onTop) {
++        mShowBrightness = show;
++        mShowBrightnessOnTop = onTop;
++        if (mBrightnessView != null && mBrightnessViewOnTop != onTop) {
++            setBrightnessView(mBrightnessView);
++        } else {
++            updateBrightnessVisibility();
++        }
++    }
++
++    private void updateBrightnessVisibility() {
++        if (mBrightnessView != null) {
++            mBrightnessView.setVisibility(
++                    mShowBrightness && mShowBrightnessTunable ? VISIBLE : GONE);
++        }
+     }
+ 
+     private void setBrightnessViewMargin() {
+@@ -350,15 +384,12 @@ public class QSPanel extends LinearLayout implements Tunable {
+ 
+     @Override
+     public void onTuningChanged(String key, String newValue) {
+-        if (QS_SHOW_BRIGHTNESS.equals(key) && mBrightnessView != null) {
+-            updateViewVisibilityForTuningValue(mBrightnessView, newValue);
++        if (QS_SHOW_BRIGHTNESS.equals(key)) {
++            mShowBrightnessTunable = TunerService.parseIntegerSwitch(newValue, true);
++            updateBrightnessVisibility();
+         }
+     }
+ 
+-    private void updateViewVisibilityForTuningValue(View view, @Nullable String newValue) {
+-        view.setVisibility(TunerService.parseIntegerSwitch(newValue, true) ? VISIBLE : GONE);
+-    }
+-
+ 
+     @Nullable
+     View getBrightnessView() {
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/QSPanelController.java b/packages/SystemUI/src/com/android/systemui/qs/QSPanelController.java
+index fddef2ed6..cc85d93fd 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/QSPanelController.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/QSPanelController.java
+@@ -21,6 +21,11 @@ import static com.android.systemui.media.dagger.MediaModule.QS_PANEL;
+ import static com.android.systemui.qs.QSPanel.QS_SHOW_BRIGHTNESS;
+ import static com.android.systemui.qs.dagger.QSScopeModule.QS_USING_MEDIA_PLAYER;
+ 
++import android.content.ContentResolver;
++import android.database.ContentObserver;
++import android.os.Handler;
++import android.os.Looper;
++import android.os.UserHandle;
+ import android.view.MotionEvent;
+ import android.view.View;
+ 
+@@ -55,6 +60,8 @@ import javax.inject.Inject;
+ import javax.inject.Named;
+ import javax.inject.Provider;
+ 
++import lineageos.providers.LineageSettings;
++
+ 
+ /**
+  * Controller for {@link QSPanel}.
+@@ -62,6 +69,14 @@ import javax.inject.Provider;
+ @QSScope
+ public class QSPanelController extends QSPanelControllerBase<QSPanel> {
+ 
++    private final ContentObserver mBrightnessSettingsObserver =
++            new ContentObserver(new Handler(Looper.getMainLooper())) {
++                @Override
++                public void onChange(boolean selfChange) {
++                    updateBrightnessSettings();
++                }
++            };
++
+     private final TunerService mTunerService;
+     private final QSCustomizerController mQsCustomizerController;
+     private final QSTileRevealController.Factory mQsTileRevealControllerFactory;
+@@ -148,6 +163,14 @@ public class QSPanelController extends QSPanelControllerBase<QSPanel> {
+         updateMediaDisappearParameters();
+ 
+         mTunerService.addTunable(mView, QS_SHOW_BRIGHTNESS);
++        ContentResolver resolver = getContext().getContentResolver();
++        resolver.registerContentObserver(LineageSettings.Secure.getUriFor(
++                LineageSettings.Secure.QS_SHOW_BRIGHTNESS_SLIDER), false,
++                mBrightnessSettingsObserver, UserHandle.USER_ALL);
++        resolver.registerContentObserver(LineageSettings.Secure.getUriFor(
++                LineageSettings.Secure.QS_BRIGHTNESS_SLIDER_POSITION), false,
++                mBrightnessSettingsObserver, UserHandle.USER_ALL);
++        updateBrightnessSettings();
+         mView.updateResources();
+         mView.setSceneContainerEnabled(mSceneContainerEnabled);
+         if (mView.isListening()) {
+@@ -169,6 +192,7 @@ public class QSPanelController extends QSPanelControllerBase<QSPanel> {
+     @Override
+     protected void onViewDetached() {
+         mTunerService.removeTunable(mView);
++        getContext().getContentResolver().unregisterContentObserver(mBrightnessSettingsObserver);
+         mBrightnessMirrorHandler.onQsPanelDettached();
+         super.onViewDetached();
+     }
+@@ -182,6 +206,16 @@ public class QSPanelController extends QSPanelControllerBase<QSPanel> {
+         }
+     }
+ 
++    private void updateBrightnessSettings() {
++        ContentResolver resolver = getContext().getContentResolver();
++        boolean show = LineageSettings.Secure.getIntForUser(resolver,
++                LineageSettings.Secure.QS_SHOW_BRIGHTNESS_SLIDER, 1, UserHandle.USER_CURRENT) != 0;
++        boolean onTop = LineageSettings.Secure.getIntForUser(resolver,
++                LineageSettings.Secure.QS_BRIGHTNESS_SLIDER_POSITION, 0,
++                UserHandle.USER_CURRENT) == 0;
++        mView.setBrightnessSettings(show, onTop);
++    }
++
+     private void maybeReinflateBrightnessSlider() {
+         int newDensity = mView.getResources().getConfiguration().densityDpi;
+         if (newDensity != mLastDensity) {
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/TileLayout.java b/packages/SystemUI/src/com/android/systemui/qs/TileLayout.java
+index ef44e5fb8..cf3d6a197 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/TileLayout.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/TileLayout.java
+@@ -22,6 +22,7 @@ import com.android.systemui.qs.QSPanel.QSTileLayout;
+ import com.android.systemui.qs.QSPanelControllerBase.TileRecord;
+ import com.android.systemui.qs.tileimpl.HeightOverrideable;
+ import com.android.systemui.qs.tileimpl.QSTileViewImplKt;
++import com.android.systemui.qs.tileimpl.QsLegacyStyle;
+ import com.android.systemui.res.R;
+ 
+ import java.util.ArrayList;
+@@ -152,7 +153,8 @@ public class TileLayout extends ViewGroup implements QSTileLayout {
+                 ? res.getInteger(R.integer.small_land_lockscreen_quick_settings_num_columns)
+                 : res.getInteger(R.integer.quick_settings_num_columns);
+         mResourceColumns = Math.max(1, columns);
+-        mResourceCellHeight = res.getDimensionPixelSize(mResourceCellHeightResId);
++        // Same height in the collapsed and the expanded panel
++        mResourceCellHeight = QsLegacyStyle.dp(mContext, QsLegacyStyle.TILE_HEIGHT);
+         mCellMarginHorizontal = res.getDimensionPixelSize(R.dimen.qs_tile_margin_horizontal);
+         mSidePadding = useSidePadding() ? mCellMarginHorizontal / 2 : 0;
+         mCellMarginVertical= res.getDimensionPixelSize(R.dimen.qs_tile_margin_vertical);
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/flags/QSComposeFragment.kt b/packages/SystemUI/src/com/android/systemui/qs/flags/QSComposeFragment.kt
+index 8772c51e5..2f7fd2062 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/flags/QSComposeFragment.kt
++++ b/packages/SystemUI/src/com/android/systemui/qs/flags/QSComposeFragment.kt
+@@ -33,7 +33,9 @@ object QSComposeFragment {
+     /** Is the refactor enabled */
+     @JvmStatic
+     inline val isEnabled
+-        get() = Flags.qsUiRefactorComposeFragment()
++        // The View based quick settings drop far fewer frames on this hardware than the Compose
++        // ones, whatever the value of the flag is
++        get() = false
+ 
+     /**
+      * Called to ensure code is only run when the flag is enabled. This protects users from the
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSIconViewImpl.java b/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSIconViewImpl.java
+index a4f3c7aa2..6e60b0cff 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSIconViewImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSIconViewImpl.java
+@@ -14,7 +14,6 @@
+ 
+ package com.android.systemui.qs.tileimpl;
+ 
+-import static com.android.systemui.Flags.qsNewTiles;
+ import static com.android.systemui.Flags.removeUpdateListenerInQsIconViewImpl;
+ 
+ import android.animation.Animator;
+@@ -26,10 +25,11 @@ import android.annotation.Nullable;
+ import android.content.Context;
+ import android.content.res.ColorStateList;
+ import android.content.res.Configuration;
+-import android.content.res.Resources;
++import android.graphics.Color;
+ import android.graphics.drawable.Animatable2;
+ import android.graphics.drawable.Animatable2.AnimationCallback;
+ import android.graphics.drawable.Drawable;
++import android.graphics.drawable.GradientDrawable;
+ import android.service.quicksettings.Tile;
+ import android.util.Log;
+ import android.view.View;
+@@ -38,7 +38,6 @@ import android.widget.ImageView.ScaleType;
+ 
+ import androidx.annotation.VisibleForTesting;
+ 
+-import com.android.settingslib.Utils;
+ import com.android.systemui.plugins.qs.QSIconView;
+ import com.android.systemui.plugins.qs.QSTile;
+ import com.android.systemui.plugins.qs.QSTile.State;
+@@ -67,6 +66,11 @@ public class QSIconViewImpl extends QSIconView {
+ 
+     private ValueAnimator mColorAnimator = new ValueAnimator();
+ 
++    @Nullable
++    private View mPill;
++    private float mPillSquish = 1f;
++    private int mBoxSizePx;
++
+     private int mColorUnavailable;
+     private int mColorInactive;
+     private int mColorActive;
+@@ -74,14 +78,12 @@ public class QSIconViewImpl extends QSIconView {
+     public QSIconViewImpl(Context context) {
+         super(context);
+ 
+-        final Resources res = context.getResources();
+-        mIconSizePx = res.getDimensionPixelSize(R.dimen.qs_icon_size);
++        updateResources();
+ 
+-        if (qsNewTiles()) { // pre-load icon tint colors
+-            mColorUnavailable = Utils.getColorAttrDefaultColor(context, R.attr.outline);
+-            mColorInactive = Utils.getColorAttrDefaultColor(context, R.attr.onShadeInactiveVariant);
+-            mColorActive = Utils.getColorAttrDefaultColor(context, R.attr.onShadeActive);
+-        }
++        final QsLegacyStyle.Colors colors = new QsLegacyStyle.Colors(context);
++        mColorUnavailable = colors.onUnavailable;
++        mColorInactive = colors.onSurface;
++        mColorActive = colors.onPrimary;
+ 
+         mIcon = createIcon();
+         addView(mIcon);
+@@ -91,7 +93,40 @@ public class QSIconViewImpl extends QSIconView {
+     @Override
+     protected void onConfigurationChanged(Configuration newConfig) {
+         super.onConfigurationChanged(newConfig);
+-        mIconSizePx = getContext().getResources().getDimensionPixelSize(R.dimen.qs_icon_size);
++        updateResources();
++    }
++
++    /** Update the sizes for the current density. */
++    public void updateResources() {
++        mIconSizePx = QsLegacyStyle.dp(getContext(), QsLegacyStyle.ICON_SIZE);
++        mBoxSizePx = QsLegacyStyle.dp(getContext(), QsLegacyStyle.ICON_BOX);
++    }
++
++    /** Background behind the icon, for tiles where the icon is a target of its own. */
++    public void setPill(int color, float radius) {
++        if (Color.alpha(color) == 0) {
++            if (mPill != null) mPill.setVisibility(GONE);
++            return;
++        }
++        if (mPill == null) {
++            mPill = new View(mContext);
++            mPill.setBackground(new GradientDrawable());
++            mPill.setScaleY(mPillSquish);
++            addView(mPill, 0);
++        }
++        mPill.setVisibility(VISIBLE);
++        final GradientDrawable background = (GradientDrawable) mPill.getBackground();
++        background.setColor(color);
++        background.setCornerRadius(radius);
++    }
++
++    /**
++     * Fraction of the height of the background, follows the height of the tile. It's a view of its
++     * own so that this doesn't need to draw anything again.
++     */
++    public void setPillSquish(float squish) {
++        mPillSquish = squish;
++        if (mPill != null) mPill.setScaleY(squish);
+     }
+ 
+     public void disableAnimation() {
+@@ -104,10 +139,10 @@ public class QSIconViewImpl extends QSIconView {
+ 
+     @Override
+     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+-        final int w = MeasureSpec.getSize(widthMeasureSpec);
+         final int iconSpec = exactly(mIconSizePx);
+-        mIcon.measure(MeasureSpec.makeMeasureSpec(w, getIconMeasureMode()), iconSpec);
+-        setMeasuredDimension(w, mIcon.getMeasuredHeight());
++        mIcon.measure(iconSpec, iconSpec);
++        if (mPill != null) mPill.measure(exactly(mBoxSizePx), exactly(mBoxSizePx));
++        setMeasuredDimension(mBoxSizePx, mBoxSizePx);
+     }
+ 
+     @Override
+@@ -123,9 +158,10 @@ public class QSIconViewImpl extends QSIconView {
+     @Override
+     protected void onLayout(boolean changed, int l, int t, int r, int b) {
+         final int w = getMeasuredWidth();
+-        int top = 0;
++        int top = (getMeasuredHeight() - mIcon.getMeasuredHeight()) / 2;
+         final int iconLeft = (w - mIcon.getMeasuredWidth()) / 2;
+         layout(mIcon, iconLeft, top);
++        if (mPill != null) layout(mPill, 0, 0);
+     }
+ 
+     public void setIcon(State state, boolean allowAnimations) {
+@@ -206,11 +242,7 @@ public class QSIconViewImpl extends QSIconView {
+     }
+ 
+     protected int getColor(QSTile.State state) {
+-        if (qsNewTiles()) {
+-            return getCachedIconColorForState(state);
+-        } else {
+-            return getIconColorForState(getContext(), state);
+-        }
++        return getCachedIconColorForState(state);
+     }
+ 
+     private void animateGrayScale(int fromColor, int toColor, ImageView iv,
+@@ -266,22 +298,6 @@ public class QSIconViewImpl extends QSIconView {
+         return mHighestScheduledIconChangeTransactionId;
+     }
+ 
+-    /**
+-     * Color to tint the tile icon based on state
+-     */
+-    private static int getIconColorForState(Context context, QSTile.State state) {
+-        if (state.disabledByPolicy || state.state == Tile.STATE_UNAVAILABLE) {
+-            return Utils.getColorAttrDefaultColor(context, R.attr.outline);
+-        } else if (state.state == Tile.STATE_INACTIVE) {
+-            return Utils.getColorAttrDefaultColor(context, R.attr.onShadeInactiveVariant);
+-        } else if (state.state == Tile.STATE_ACTIVE) {
+-            return Utils.getColorAttrDefaultColor(context, R.attr.onShadeActive);
+-        } else {
+-            Log.e("QSIconView", "Invalid state " + state);
+-            return 0;
+-        }
+-    }
+-
+     private int getCachedIconColorForState(QSTile.State state) {
+         if (state.disabledByPolicy || state.state == Tile.STATE_UNAVAILABLE) {
+             return mColorUnavailable;
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSTileViewImpl.kt b/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSTileViewImpl.kt
+index cce67e9f8..db14ef3d8 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSTileViewImpl.kt
++++ b/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSTileViewImpl.kt
+@@ -31,12 +31,14 @@ import android.graphics.drawable.Drawable
+ import android.graphics.drawable.GradientDrawable
+ import android.graphics.drawable.LayerDrawable
+ import android.graphics.drawable.RippleDrawable
++import android.graphics.drawable.StateListDrawable
+ import android.os.Trace
+ import android.service.quicksettings.Tile
+ import android.text.TextUtils
+ import android.util.Log
+ import android.util.TypedValue
+ import android.view.Gravity
++import android.view.HapticFeedbackConstants
+ import android.view.LayoutInflater
+ import android.view.MotionEvent
+ import android.view.View
+@@ -58,7 +60,6 @@ import androidx.core.graphics.drawable.updateBounds
+ import com.android.app.tracing.traceSection
+ import com.android.settingslib.Utils
+ import com.android.systemui.Flags
+-import com.android.systemui.FontSizeUtils
+ import com.android.systemui.animation.Expandable
+ import com.android.systemui.animation.LaunchableView
+ import com.android.systemui.animation.LaunchableViewDelegate
+@@ -78,7 +79,7 @@ open class QSTileViewImpl
+ @JvmOverloads
+ constructor(
+     context: Context,
+-    private val collapsed: Boolean = false,
++    @Suppress("UNUSED_PARAMETER") collapsed: Boolean = false,
+     private val longPressEffect: QSLongPressEffect? = null,
+ ) : QSTileView(context), HeightOverrideable, LaunchableView {
+ 
+@@ -89,6 +90,7 @@ constructor(
+         private const val SECONDARY_LABEL_NAME = "secondaryLabel"
+         private const val CHEVRON_NAME = "chevron"
+         private const val OVERLAY_NAME = "overlay"
++        private const val RADIUS_NAME = "radius"
+         const val UNAVAILABLE_ALPHA = 0.3f
+         @VisibleForTesting internal const val TILE_STATE_RES_PREFIX = "tile_states_"
+         @VisibleForTesting internal const val LONG_PRESS_EFFECT_WIDTH_SCALE = 1.1f
+@@ -97,6 +99,7 @@ constructor(
+     }
+ 
+     private val icon: QSIconViewImpl = QSIconViewImpl(context)
++    private var tile: QSTile? = null
+     private var position: Int = INVALID
+     private var hasLongClickEffect: Boolean = true
+ 
+@@ -120,31 +123,13 @@ constructor(
+             updateHeight()
+         }
+ 
+-    private val colorActive = Utils.getColorAttrDefaultColor(context, R.attr.shadeActive)
+-    private val colorInactive = Utils.getColorAttrDefaultColor(context, R.attr.shadeInactive)
+-    private val colorUnavailable = Utils.getColorAttrDefaultColor(context, R.attr.shadeDisabled)
++    private val colors = QsLegacyStyle.Colors(context)
++    private val overlayColor = Utils.applyAlpha(/* alpha= */ 0.11f, colors.onSurface)
+ 
+-    private val overlayColorActive =
+-        Utils.applyAlpha(
+-            /* alpha= */ 0.11f,
+-            Utils.getColorAttrDefaultColor(context, R.attr.onShadeActive),
+-        )
+-    private val overlayColorInactive =
+-        Utils.applyAlpha(
+-            /* alpha= */ 0.08f,
+-            Utils.getColorAttrDefaultColor(context, R.attr.onShadeInactive),
+-        )
+-
+-    private val colorLabelActive = Utils.getColorAttrDefaultColor(context, R.attr.onShadeActive)
+-    private val colorLabelInactive = Utils.getColorAttrDefaultColor(context, R.attr.onShadeInactive)
+-    private val colorLabelUnavailable = Utils.getColorAttrDefaultColor(context, R.attr.outline)
+-
+-    private val colorSecondaryLabelActive =
+-        Utils.getColorAttrDefaultColor(context, R.attr.onShadeActiveVariant)
+-    private val colorSecondaryLabelInactive =
+-        Utils.getColorAttrDefaultColor(context, R.attr.onShadeInactiveVariant)
+-    private val colorSecondaryLabelUnavailable =
+-        Utils.getColorAttrDefaultColor(context, R.attr.outline)
++    /** The icon toggles the tile and the rest of the tile opens its details (e.g. Bluetooth) */
++    private var isDualTarget = false
++    private var cornerRadius = 0f
++    private var iconIsTarget = false
+ 
+     private lateinit var label: TextView
+     protected lateinit var secondaryLabel: TextView
+@@ -179,6 +164,7 @@ constructor(
+                     animation.getAnimatedValue(CHEVRON_NAME) as Int,
+                     animation.getAnimatedValue(OVERLAY_NAME) as Int,
+                 )
++                changeCornerRadius(animation.getAnimatedValue(RADIUS_NAME) as Float)
+             }
+         }
+ 
+@@ -235,15 +221,13 @@ constructor(
+         background = createTileBackground()
+         setColor(getBackgroundColorForState(QSTile.State.DEFAULT_STATE))
+ 
+-        val padding = resources.getDimensionPixelSize(R.dimen.qs_tile_padding)
+-        val startPadding = resources.getDimensionPixelSize(R.dimen.qs_tile_start_padding)
+-        setPaddingRelative(startPadding, padding, padding, padding)
+-
+-        val iconSize = resources.getDimensionPixelSize(R.dimen.qs_icon_size)
++        val iconSize = QsLegacyStyle.dp(context, QsLegacyStyle.ICON_BOX)
+         addView(icon, LayoutParams(iconSize, iconSize))
+ 
+         createAndAddLabels()
+         createAndAddSideView()
++        applyMetrics()
++        changeCornerRadius(getCornerRadiusForState(QSTile.State.DEFAULT_STATE))
+     }
+ 
+     override fun onConfigurationChanged(newConfig: Configuration?) {
+@@ -267,37 +251,13 @@ constructor(
+     }
+ 
+     fun updateResources() {
+-        FontSizeUtils.updateFontSize(label, R.dimen.qs_tile_text_size)
+-        FontSizeUtils.updateFontSize(secondaryLabel, R.dimen.qs_tile_text_size)
+-
+-        val iconSize = context.resources.getDimensionPixelSize(R.dimen.qs_icon_size)
+-        icon.layoutParams.apply {
+-            height = iconSize
+-            width = iconSize
+-        }
+-
+-        val padding = resources.getDimensionPixelSize(R.dimen.qs_tile_padding)
+-        val startPadding = resources.getDimensionPixelSize(R.dimen.qs_tile_start_padding)
+-        setPaddingRelative(startPadding, padding, padding, padding)
+-
+-        val labelMargin = resources.getDimensionPixelSize(R.dimen.qs_label_container_margin)
+-        (labelContainer.layoutParams as MarginLayoutParams).apply { marginStart = labelMargin }
+-
+-        (sideView.layoutParams as MarginLayoutParams).apply { marginStart = labelMargin }
+-        (chevronView.layoutParams as MarginLayoutParams).apply {
+-            height = iconSize
+-            width = iconSize
+-        }
+-
+-        val endMargin = resources.getDimensionPixelSize(R.dimen.qs_drawable_end_margin)
+-        (customDrawableView.layoutParams as MarginLayoutParams).apply {
+-            height = iconSize
+-            marginEnd = endMargin
+-        }
++        applyMetrics()
++        icon.updateResources()
+ 
+         background = createTileBackground()
+         setColor(backgroundColor)
+         setOverlayColor(backgroundOverlayColor)
++        changeCornerRadius(cornerRadius)
+     }
+ 
+     private fun createAndAddLabels() {
+@@ -306,14 +266,10 @@ constructor(
+                 as IgnorableChildLinearLayout
+         label = labelContainer.requireViewById(R.id.tile_label)
+         secondaryLabel = labelContainer.requireViewById(R.id.app_label)
+-        if (collapsed) {
+-            labelContainer.ignoreLastView = true
+-            // Ideally, it'd be great if the parent could set this up when measuring just this child
+-            // instead of the View class having to support this. However, due to the mysteries of
+-            // LinearLayout's double measure pass, we cannot overwrite `measureChild` or any of its
+-            // sibling methods to have special behavior for labelContainer.
+-            labelContainer.forceUnspecifiedMeasure = true
+-            secondaryLabel.alpha = 0f
++        // A label that scrolls redraws on every frame, and its faded edge needs a layer
++        for (view in arrayOf(label, secondaryLabel as TextView)) {
++            view.ellipsize = TextUtils.TruncateAt.END
++            view.isHorizontalFadingEdgeEnabled = false
+         }
+         setLabelColor(getLabelColorForState(QSTile.State.DEFAULT_STATE))
+         setSecondaryLabelColor(getSecondaryLabelColorForState(QSTile.State.DEFAULT_STATE))
+@@ -337,6 +293,9 @@ constructor(
+             } else {
+                 mContext.getDrawable(R.drawable.qs_tile_background) as RippleDrawable
+             }
++        // The corner radius depends on the state of each tile. This replaces the layers, so it has
++        // to happen before looking for them.
++        qsTileBackground.mutate()
+         qsTileFocusBackground = mContext.getDrawable(R.drawable.qs_tile_focused_background)!!
+         backgroundDrawable =
+             qsTileBackground.findDrawableByLayerId(R.id.background) as LayerDrawable
+@@ -400,6 +359,7 @@ constructor(
+         val constrainedSquishiness = constrainSquishiness(squishinessFraction)
+         bottom = top + (actualHeight * constrainedSquishiness).toInt()
+         scrollY = (actualHeight - height) / 2
++        icon.setPillSquish(constrainedSquishiness)
+         maybeUpdateLongPressEffectHeight(actualHeight.toFloat())
+     }
+ 
+@@ -417,6 +377,7 @@ constructor(
+     }
+ 
+     override fun init(tile: QSTile) {
++        this.tile = tile
+         if (longPressEffect != null) {
+             isHapticFeedbackEnabled = false
+             longPressEffect.qsTile = tile
+@@ -654,6 +615,11 @@ constructor(
+     // HANDLE STATE CHANGES RELATED METHODS
+     protected open fun handleStateChanged(state: QSTile.State) {
+         val allowAnimations = animationsEnabled()
++        val dualTargetChanged = isDualTarget != state.handlesSecondaryClick
++        if (dualTargetChanged) {
++            isDualTarget = state.handlesSecondaryClick
++            applyMetrics()
++        }
+         isClickable = state.state != Tile.STATE_UNAVAILABLE
+         isLongClickable = state.handlesLongClick
+         hasLongClickEffect = (state.handlesLongClick && state.hasLongClickEffect)
+@@ -716,7 +682,12 @@ constructor(
+         }
+ 
+         // Colors
+-        if (state.state != lastState || state.disabledByPolicy != lastDisabledByPolicy) {
++        updateIconTarget(state.state, state.disabledByPolicy)
++        if (
++            state.state != lastState ||
++                state.disabledByPolicy != lastDisabledByPolicy ||
++                dualTargetChanged
++        ) {
+             singleAnimator.cancel()
+             mQsLogger?.logTileBackgroundColorUpdateIfInternetTile(
+                 state.spec,
+@@ -751,6 +722,13 @@ constructor(
+                         backgroundOverlayColor,
+                         getOverlayColorForState(state.state),
+                     ),
++                    PropertyValuesHolder.ofFloat(
++                        RADIUS_NAME,
++                        visibleRadius(cornerRadius),
++                        visibleRadius(
++                            getCornerRadiusForState(state.state, state.disabledByPolicy)
++                        ),
++                    ),
+                 )
+                 singleAnimator.start()
+             } else {
+@@ -761,6 +739,7 @@ constructor(
+                     getChevronColorForState(state.state, state.disabledByPolicy),
+                     getOverlayColorForState(state.state),
+                 )
++                changeCornerRadius(getCornerRadiusForState(state.state, state.disabledByPolicy))
+             }
+         }
+ 
+@@ -875,37 +854,81 @@ constructor(
+ 
+     private fun getBackgroundColorForState(state: Int, disabledByPolicy: Boolean = false): Int {
+         return when {
+-            state == Tile.STATE_UNAVAILABLE || disabledByPolicy -> colorUnavailable
+-            state == Tile.STATE_ACTIVE -> colorActive
+-            state == Tile.STATE_INACTIVE -> colorInactive
+-            else -> {
+-                Log.e(TAG, "Invalid state $state")
+-                0
+-            }
++            state == Tile.STATE_UNAVAILABLE || disabledByPolicy -> colors.unavailable
++            state == Tile.STATE_ACTIVE && !isDualTarget -> colors.primary
++            else -> colors.surfaceEffect1
+         }
+     }
+ 
+     private fun getLabelColorForState(state: Int, disabledByPolicy: Boolean = false): Int {
+         return when {
+-            state == Tile.STATE_UNAVAILABLE || disabledByPolicy -> colorLabelUnavailable
+-            state == Tile.STATE_ACTIVE -> colorLabelActive
+-            state == Tile.STATE_INACTIVE -> colorLabelInactive
+-            else -> {
+-                Log.e(TAG, "Invalid state $state")
+-                0
+-            }
++            state == Tile.STATE_UNAVAILABLE || disabledByPolicy -> colors.onUnavailable
++            state == Tile.STATE_ACTIVE && !isDualTarget -> colors.onPrimary
++            else -> colors.onSurface
+         }
+     }
+ 
+-    private fun getSecondaryLabelColorForState(state: Int, disabledByPolicy: Boolean = false): Int {
+-        return when {
+-            state == Tile.STATE_UNAVAILABLE || disabledByPolicy -> colorSecondaryLabelUnavailable
+-            state == Tile.STATE_ACTIVE -> colorSecondaryLabelActive
+-            state == Tile.STATE_INACTIVE -> colorSecondaryLabelInactive
+-            else -> {
+-                Log.e(TAG, "Invalid state $state")
+-                0
++    private fun getSecondaryLabelColorForState(state: Int, disabledByPolicy: Boolean = false): Int =
++        getLabelColorForState(state, disabledByPolicy)
++
++    private fun getCornerRadiusForState(state: Int, disabledByPolicy: Boolean = false): Float =
++        QsLegacyStyle.tileRadius(context, if (disabledByPolicy) Tile.STATE_UNAVAILABLE else state)
++
++    private fun updateIconTarget(state: Int, disabledByPolicy: Boolean) {
++        if (isDualTarget && state != Tile.STATE_UNAVAILABLE && !disabledByPolicy) {
++            icon.setPill(
++                if (state == Tile.STATE_ACTIVE) colors.primary else colors.surfaceEffect2,
++                QsLegacyStyle.iconRadius(context, state),
++            )
++            // In the tile editor there is no tile behind the view, so the icon isn't a target
++            if (tile == null) return
++            icon.contentDescription = label.text
++            icon.setOnClickListener {
++                it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
++                tile?.secondaryClick(null)
+             }
++            icon.setOnLongClickListener {
++                tile?.longClick(Expandable.fromView(this))
++                true
++            }
++            iconIsTarget = true
++        } else if (iconIsTarget) {
++            iconIsTarget = false
++            icon.setPill(Color.TRANSPARENT, 0f)
++            icon.contentDescription = null
++            icon.setOnClickListener(null)
++            icon.setOnLongClickListener(null)
++            icon.isClickable = false
++            icon.isLongClickable = false
++        }
++    }
++
++    /** Sizes that match the Compose tiles, see [QsLegacyStyle] */
++    private fun applyMetrics() {
++        fun px(value: Float) = QsLegacyStyle.dp(context, value)
++        setPaddingRelative(
++            px(QsLegacyStyle.START_PADDING),
++            0,
++            px(if (isDualTarget) QsLegacyStyle.DUAL_END_PADDING else QsLegacyStyle.END_PADDING),
++            0,
++        )
++        icon.layoutParams.apply {
++            height = px(QsLegacyStyle.ICON_BOX)
++            width = px(QsLegacyStyle.ICON_BOX)
++        }
++        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, QsLegacyStyle.LABEL_SP)
++        label.typeface = QsLegacyStyle.labelTypeface
++        secondaryLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, QsLegacyStyle.SECONDARY_LABEL_SP)
++        secondaryLabel.typeface = QsLegacyStyle.secondaryLabelTypeface
++        (labelContainer.layoutParams as MarginLayoutParams).marginStart = px(QsLegacyStyle.GAP)
++        (sideView.layoutParams as MarginLayoutParams).marginStart = px(QsLegacyStyle.GAP)
++        chevronView.layoutParams.apply {
++            height = px(QsLegacyStyle.CHEVRON_SIZE)
++            width = px(QsLegacyStyle.CHEVRON_SIZE)
++        }
++        (customDrawableView.layoutParams as MarginLayoutParams).apply {
++            height = px(QsLegacyStyle.SIDE_ICON_HEIGHT)
++            marginEnd = 0
+         }
+     }
+ 
+@@ -914,8 +937,8 @@ constructor(
+ 
+     private fun getOverlayColorForState(state: Int): Int {
+         return when (state) {
+-            Tile.STATE_ACTIVE -> overlayColorActive
+-            Tile.STATE_INACTIVE -> overlayColorInactive
++            Tile.STATE_ACTIVE,
++            Tile.STATE_INACTIVE -> overlayColor
+             else -> Color.TRANSPARENT
+         }
+     }
+@@ -1035,7 +1058,7 @@ constructor(
+             right = initialLongPressProperties?.width?.toInt() ?: measuredWidth,
+             bottom = initialLongPressProperties?.height?.toInt() ?: measuredHeight,
+         )
+-        changeCornerRadius(resources.getDimensionPixelSize(R.dimen.qs_corner_radius).toFloat())
++        changeCornerRadius(getCornerRadiusForState(lastState, lastDisabledByPolicy))
+         setAllColors(
+             getBackgroundColorForState(lastState, lastDisabledByPolicy),
+             getLabelColorForState(lastState, lastDisabledByPolicy),
+@@ -1053,7 +1076,7 @@ constructor(
+             QSLongPressProperties(
+                 height = startingHeight.toFloat(),
+                 width = startingWidth.toFloat(),
+-                resources.getDimensionPixelSize(R.dimen.qs_corner_radius).toFloat(),
++                visibleRadius(getCornerRadiusForState(lastState, lastDisabledByPolicy)),
+                 getBackgroundColorForState(lastState),
+                 getLabelColorForState(lastState),
+                 getSecondaryLabelColorForState(lastState),
+@@ -1066,23 +1089,36 @@ constructor(
+             QSLongPressProperties(
+                 height = LONG_PRESS_EFFECT_HEIGHT_SCALE * startingHeight,
+                 width = LONG_PRESS_EFFECT_WIDTH_SCALE * startingWidth,
+-                resources.getDimensionPixelSize(R.dimen.qs_corner_radius).toFloat() - 20,
++                getCornerRadiusForState(Tile.STATE_ACTIVE),
+                 getBackgroundColorForState(Tile.STATE_ACTIVE),
+                 getLabelColorForState(Tile.STATE_ACTIVE),
+                 getSecondaryLabelColorForState(Tile.STATE_ACTIVE),
+                 getChevronColorForState(Tile.STATE_ACTIVE),
+                 getOverlayColorForState(Tile.STATE_ACTIVE),
+-                Utils.getColorAttrDefaultColor(context, R.attr.onShadeActive),
++                if (isDualTarget) lastIconTint else colors.onPrimary,
+             )
+         prepareForLaunch()
+     }
+ 
++    /** Corners can't be rounder than half of the height, so don't animate through that range */
++    private fun visibleRadius(radius: Float): Float =
++        if (measuredHeight > 0) minOf(radius, measuredHeight / 2f) else radius
++
+     private fun changeCornerRadius(radius: Float) {
++        cornerRadius = radius
+         for (i in 0 until backgroundDrawable.numberOfLayers) {
+-            val layer = backgroundDrawable.getDrawable(i)
+-            if (layer is GradientDrawable) {
+-                layer.cornerRadius = radius
+-            }
++            setCornerRadius(backgroundDrawable.getDrawable(i), radius)
++        }
++        setCornerRadius(qsTileBackground.findDrawableByLayerId(android.R.id.mask), radius)
++    }
++
++    private fun setCornerRadius(drawable: Drawable?, radius: Float) {
++        when (drawable) {
++            is GradientDrawable -> drawable.cornerRadius = radius
++            is StateListDrawable ->
++                for (i in 0 until drawable.stateCount) {
++                    setCornerRadius(drawable.getStateDrawable(i), radius)
++                }
+         }
+     }
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QsLegacyStyle.kt b/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QsLegacyStyle.kt
+new file mode 100644
+index 000000000..a7a2797f0
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QsLegacyStyle.kt
+@@ -0,0 +1,82 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.systemui.qs.tileimpl
++
++import android.content.Context
++import android.graphics.Typeface
++import android.service.quicksettings.Tile
++import androidx.core.graphics.ColorUtils
++import com.android.internal.R as InternalR
++
++/**
++ * Look of the Compose quick settings for the View based ones. Values mirror CommonTileDefaults and
++ * TileDefaults in qs/panels/ui/compose/infinitegrid and Dimensions in BrightnessSlider.kt.
++ */
++object QsLegacyStyle {
++    const val TILE_HEIGHT = 72f
++    const val ICON_BOX = 56f
++    const val ICON_SIZE = 28f
++    const val START_PADDING = 8f
++    const val END_PADDING = 12f
++    const val DUAL_END_PADDING = 8f
++    const val GAP = 6f
++    const val SIDE_ICON_HEIGHT = 20f
++    const val CHEVRON_SIZE = 14f
++    const val ACTIVE_TILE_RADIUS = 24f
++    const val ACTIVE_ICON_RADIUS = 16f
++    const val INACTIVE_RADIUS = 50f
++    const val LABEL_SP = 14f
++    const val SECONDARY_LABEL_SP = 12f
++
++    val labelTypeface: Typeface by lazy {
++        Typeface.create("variable-title-small-emphasized", Typeface.NORMAL)
++    }
++    val secondaryLabelTypeface: Typeface by lazy {
++        Typeface.create("variable-label-medium", Typeface.NORMAL)
++    }
++
++    @JvmStatic
++    fun dp(context: Context, value: Float): Int =
++        Math.round(value * context.resources.displayMetrics.density)
++
++    @JvmStatic
++    fun tileRadius(context: Context, state: Int): Float =
++        dp(context, if (state == Tile.STATE_ACTIVE) ACTIVE_TILE_RADIUS else INACTIVE_RADIUS)
++            .toFloat()
++
++    @JvmStatic
++    fun iconRadius(context: Context, state: Int): Float =
++        dp(context, if (state == Tile.STATE_ACTIVE) ACTIVE_ICON_RADIUS else INACTIVE_RADIUS)
++            .toFloat()
++
++    class Colors(context: Context) {
++        @JvmField val primary = context.getColor(InternalR.color.materialColorPrimary)
++        @JvmField val onPrimary = context.getColor(InternalR.color.materialColorOnPrimary)
++        @JvmField val onSurface = context.getColor(InternalR.color.materialColorOnSurface)
++        @JvmField val surfaceEffect1 = context.getColor(InternalR.color.surface_effect_1)
++        @JvmField val surfaceEffect2 = context.getColor(InternalR.color.surface_effect_2)
++        @JvmField
++        val unavailable =
++            withAlpha(context.getColor(InternalR.color.materialColorSurface), .18f)
++        @JvmField
++        val onUnavailable =
++            withAlpha(context.getColor(InternalR.color.materialColorOnSurfaceVariant), .38f)
++
++        private fun withAlpha(color: Int, alpha: Float) =
++            ColorUtils.setAlphaComponent(color, Math.round(alpha * 255))
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/settings/brightness/BrightnessAutoButton.kt b/packages/SystemUI/src/com/android/systemui/settings/brightness/BrightnessAutoButton.kt
+new file mode 100644
+index 000000000..7cca9f27f
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/settings/brightness/BrightnessAutoButton.kt
+@@ -0,0 +1,135 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.systemui.settings.brightness
++
++import android.content.Context
++import android.database.ContentObserver
++import android.graphics.drawable.GradientDrawable
++import android.os.Handler
++import android.os.Looper
++import android.os.UserHandle
++import android.provider.Settings
++import android.view.HapticFeedbackConstants
++import android.widget.ImageView
++import com.android.internal.R as InternalR
++import com.android.systemui.qs.tileimpl.QsLegacyStyle
++import com.android.systemui.res.R
++import lineageos.providers.LineageSettings
++
++/** Automatic brightness toggle next to the slider, as in the Compose quick settings. */
++class BrightnessAutoButton(context: Context, private val onVisibilityChanged: Runnable) :
++    ImageView(context) {
++
++    private val colors = QsLegacyStyle.Colors(context)
++    private val shape = GradientDrawable()
++    private val available =
++        context.resources.getBoolean(InternalR.bool.config_automatic_brightness_available)
++    private var auto = false
++
++    private val observer =
++        object : ContentObserver(Handler(Looper.getMainLooper())) {
++            override fun onChange(selfChange: Boolean) = update()
++        }
++
++    init {
++        background = shape
++        scaleType = ScaleType.CENTER
++        contentDescription = context.getString(R.string.accessibility_adaptive_brightness)
++        setInteractive(true)
++        update()
++    }
++
++    fun setInteractive(interactive: Boolean) {
++        setOnClickListener(if (interactive) OnClickListener { toggle() } else null)
++        isClickable = interactive
++    }
++
++    private fun toggle() {
++        performHapticFeedback(
++            if (auto) HapticFeedbackConstants.TOGGLE_OFF else HapticFeedbackConstants.TOGGLE_ON
++        )
++        Settings.System.putIntForUser(
++            context.contentResolver,
++            Settings.System.SCREEN_BRIGHTNESS_MODE,
++            if (auto) Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
++            else Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC,
++            UserHandle.USER_CURRENT,
++        )
++    }
++
++    override fun onAttachedToWindow() {
++        super.onAttachedToWindow()
++        if (!available) return
++        val cr = context.contentResolver
++        cr.registerContentObserver(
++            Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_MODE),
++            false,
++            observer,
++            UserHandle.USER_ALL,
++        )
++        cr.registerContentObserver(
++            LineageSettings.Secure.getUriFor(LineageSettings.Secure.QS_SHOW_AUTO_BRIGHTNESS),
++            false,
++            observer,
++            UserHandle.USER_ALL,
++        )
++        update()
++    }
++
++    override fun onDetachedFromWindow() {
++        context.contentResolver.unregisterContentObserver(observer)
++        super.onDetachedFromWindow()
++    }
++
++    private fun update() {
++        val cr = context.contentResolver
++        val show =
++            available &&
++                LineageSettings.Secure.getIntForUser(
++                    cr,
++                    LineageSettings.Secure.QS_SHOW_AUTO_BRIGHTNESS,
++                    1,
++                    UserHandle.USER_CURRENT,
++                ) != 0
++        auto =
++            Settings.System.getIntForUser(
++                cr,
++                Settings.System.SCREEN_BRIGHTNESS_MODE,
++                Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC,
++                UserHandle.USER_CURRENT,
++            ) != Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
++
++        shape.setColor(if (auto) colors.primary else colors.surfaceEffect1)
++        shape.cornerRadius = QsLegacyStyle.dp(context, if (auto) 12f else SIZE / 2).toFloat()
++        setImageResource(
++            if (auto) R.drawable.ic_qs_brightness_auto_on else R.drawable.ic_qs_brightness_auto_off
++        )
++        setColorFilter(if (auto) colors.onPrimary else colors.onSurface)
++        isSelected = auto
++
++        val newVisibility = if (show) VISIBLE else GONE
++        if (visibility != newVisibility) {
++            visibility = newVisibility
++            onVisibilityChanged.run()
++        }
++    }
++
++    companion object {
++        const val SIZE = 45f
++        const val SPACING = 10f
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/settings/brightness/BrightnessSliderController.java b/packages/SystemUI/src/com/android/systemui/settings/brightness/BrightnessSliderController.java
+index 02eca74fd..eb8b9e3a8 100644
+--- a/packages/SystemUI/src/com/android/systemui/settings/brightness/BrightnessSliderController.java
++++ b/packages/SystemUI/src/com/android/systemui/settings/brightness/BrightnessSliderController.java
+@@ -114,6 +114,11 @@ public class BrightnessSliderController extends ViewController<BrightnessSliderV
+     }
+ 
+ 
++    /** See {@link BrightnessSliderView#setAutoButtonInteractive} */
++    public void setAutoButtonInteractive(boolean interactive) {
++        mView.setAutoButtonInteractive(interactive);
++    }
++
+     @Override
+     protected void onViewAttached() {
+         mView.setOnSeekBarChangeListener(mSeekListener);
+diff --git a/packages/SystemUI/src/com/android/systemui/settings/brightness/BrightnessSliderView.java b/packages/SystemUI/src/com/android/systemui/settings/brightness/BrightnessSliderView.java
+index 550ac62c0..f414e6053 100644
+--- a/packages/SystemUI/src/com/android/systemui/settings/brightness/BrightnessSliderView.java
++++ b/packages/SystemUI/src/com/android/systemui/settings/brightness/BrightnessSliderView.java
+@@ -18,20 +18,19 @@ package com.android.systemui.settings.brightness;
+ 
+ import android.content.Context;
+ import android.graphics.Rect;
+-import android.graphics.drawable.Drawable;
+-import android.graphics.drawable.DrawableWrapper;
+-import android.graphics.drawable.LayerDrawable;
+ import android.util.AttributeSet;
++import android.view.Gravity;
+ import android.view.MotionEvent;
+ import android.view.View;
++import android.view.ViewGroup;
+ import android.widget.FrameLayout;
+ import android.widget.SeekBar.OnSeekBarChangeListener;
+ 
+ import androidx.annotation.Keep;
+ import androidx.annotation.NonNull;
+-import androidx.annotation.Nullable;
+ 
+ import com.android.systemui.Gefingerpoken;
++import com.android.systemui.qs.tileimpl.QsLegacyStyle;
+ import com.android.systemui.res.R;
+ 
+ import java.util.Collections;
+@@ -46,8 +45,8 @@ public class BrightnessSliderView extends FrameLayout {
+     protected ToggleSeekBar mSlider;
+     private DispatchTouchEventListener mListener;
+     private Gefingerpoken mOnInterceptListener;
+-    @Nullable
+-    protected Drawable mProgressDrawable;
++    private BrightnessTrackDrawable mTrack;
++    private BrightnessAutoButton mAutoButton;
+     protected float mScale = 1f;
+     private final Rect mSystemGestureExclusionRect = new Rect();
+ 
+@@ -63,7 +62,6 @@ public class BrightnessSliderView extends FrameLayout {
+     @Override
+     protected void onFinishInflate() {
+         super.onFinishInflate();
+-        setLayerType(LAYER_TYPE_HARDWARE, null);
+ 
+         initBrightnessViewComponents();
+     }
+@@ -73,18 +71,38 @@ public class BrightnessSliderView extends FrameLayout {
+         mSlider.setAccessibilityLabel(getContentDescription().toString());
+         setBoundaryOffset();
+ 
+-        // Finds the progress drawable. Assumes brightness_progress_drawable.xml
+-        try {
+-            LayerDrawable progress = (LayerDrawable) mSlider.getProgressDrawable();
+-            DrawableWrapper progressSlider = (DrawableWrapper) progress
+-                    .findDrawableByLayerId(android.R.id.progress);
+-            LayerDrawable actualProgressSlider = (LayerDrawable) progressSlider.getDrawable();
+-            mProgressDrawable = actualProgressSlider.findDrawableByLayerId(R.id.slider_foreground);
+-        } catch (Exception e) {
+-            // Nothing to do, mProgressDrawable will be null.
++        mTrack = new BrightnessTrackDrawable(getContext());
++        ViewGroup.LayoutParams lp = mSlider.getLayoutParams();
++        lp.height = mTrack.getIntrinsicHeight();
++        mSlider.setLayoutParams(lp);
++        mSlider.setMaxHeight(mTrack.getIntrinsicHeight());
++        mSlider.setProgressDrawable(mTrack);
++
++        mAutoButton = new BrightnessAutoButton(getContext(), this::updateAutoButtonSpace);
++        int size = QsLegacyStyle.dp(getContext(), BrightnessAutoButton.SIZE);
++        addView(mAutoButton, new LayoutParams(size, size, Gravity.CENTER_VERTICAL | Gravity.END));
++        updateAutoButtonSpace();
++    }
++
++    private void updateAutoButtonSpace() {
++        if (mAutoButton == null) return; // Still being created
++        MarginLayoutParams lp = (MarginLayoutParams) mSlider.getLayoutParams();
++        int margin = mAutoButton.getVisibility() == GONE ? 0 : QsLegacyStyle.dp(getContext(),
++                BrightnessAutoButton.SIZE + BrightnessAutoButton.SPACING);
++        if (lp.getMarginEnd() != margin) {
++            lp.setMarginEnd(margin);
++            mSlider.setLayoutParams(lp);
+         }
+     }
+ 
++    /**
++     * The mirror receives a copy of the touches of the slider in the panel, so its button must not
++     * react to them.
++     */
++    public void setAutoButtonInteractive(boolean interactive) {
++        mAutoButton.setInteractive(interactive);
++    }
++
+     protected void setBoundaryOffset() {
+          //  BrightnessSliderView uses hardware layer; if the background of its children exceed its
+          //  boundary, it'll be cropped. We need to expand its boundary so that the background of
+@@ -215,13 +233,15 @@ public class BrightnessSliderView extends FrameLayout {
+         }
+     }
+ 
++    @Override
++    public boolean hasOverlappingRendering() {
++        // Fade by modulating the alpha of each draw instead of through an offscreen layer
++        return false;
++    }
++
+     protected void applySliderScale() {
+-        if (mProgressDrawable != null) {
+-            final Rect r = mProgressDrawable.getBounds();
+-            int height = (int) (mProgressDrawable.getIntrinsicHeight() * mScale);
+-            int inset = (mProgressDrawable.getIntrinsicHeight() - height) / 2;
+-            mProgressDrawable.setBounds(r.left, inset, r.right, inset + height);
+-        }
++        mTrack.setScale(mScale);
++        mAutoButton.setScaleY(mScale);
+     }
+ 
+     @Keep
+diff --git a/packages/SystemUI/src/com/android/systemui/settings/brightness/BrightnessTrackDrawable.kt b/packages/SystemUI/src/com/android/systemui/settings/brightness/BrightnessTrackDrawable.kt
+new file mode 100644
+index 000000000..5d8a6c161
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/settings/brightness/BrightnessTrackDrawable.kt
+@@ -0,0 +1,131 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.systemui.settings.brightness
++
++import android.content.Context
++import android.graphics.Canvas
++import android.graphics.ColorFilter
++import android.graphics.Paint
++import android.graphics.PixelFormat
++import android.graphics.drawable.Drawable
++import com.android.systemui.qs.tileimpl.QsLegacyStyle
++import com.android.systemui.res.R
++
++/** Brightness bar with the look of the Compose one: active track, thumb, inactive track, icon. */
++class BrightnessTrackDrawable(context: Context) : Drawable() {
++    private val colors = QsLegacyStyle.Colors(context)
++    private val res = context.resources
++    private val trackHeight =
++        res.getDimensionPixelSize(R.dimen.overlay_qs_layout_brightness_track_height).toFloat()
++    private val thumbHeight =
++        res.getDimensionPixelSize(R.dimen.overlay_qs_layout_brightness_thumb_height).toFloat()
++    private val thumbWidth =
++        res.getDimensionPixelSize(R.dimen.overlay_qs_layout_brightness_thumb_width).toFloat()
++    private val gap = QsLegacyStyle.dp(context, 6f).toFloat()
++    private val outerRadius = QsLegacyStyle.dp(context, 12f).toFloat()
++    private val iconSize = QsLegacyStyle.dp(context, 28f)
++    private val iconPadding = QsLegacyStyle.dp(context, 6f)
++
++    private val icons =
++        intArrayOf(
++                R.drawable.ic_brightness_low,
++                R.drawable.ic_brightness_medium,
++                R.drawable.ic_brightness_full,
++            )
++            .map { context.getDrawable(it)!!.mutate() }
++
++    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
++
++    /** Vertical scale of the bar, driven by the quick settings expansion. */
++    var scale = 1f
++        set(value) {
++            if (field == value) return
++            field = value
++            invalidateSelf()
++        }
++
++    override fun getIntrinsicHeight() = thumbHeight.toInt()
++
++    override fun onLevelChange(level: Int): Boolean {
++        invalidateSelf()
++        return true
++    }
++
++    override fun draw(canvas: Canvas) {
++        val b = bounds
++        if (b.isEmpty || scale <= 0f) return
++        val fraction = level / 10000f
++        val cy = b.exactCenterY()
++        val half = trackHeight * scale / 2
++        val thumbLeft = b.left + (b.width() - thumbWidth) * fraction
++        val activeEnd = thumbLeft - gap
++        val inactiveStart = thumbLeft + thumbWidth + gap
++
++        drawTrack(
++            canvas, b.left.toFloat(), activeEnd, cy, half, true, colors.primary)
++        drawTrack(
++            canvas, inactiveStart, b.right.toFloat(), cy, half, false,
++            colors.surfaceEffect1)
++
++        paint.color = colors.primary
++        val thumbHalf = thumbHeight * scale / 2
++        canvas.drawRoundRect(
++            thumbLeft, cy - thumbHalf, thumbLeft + thumbWidth, cy + thumbHalf,
++            thumbWidth / 2, thumbWidth / 2, paint)
++
++        // The icon sits at the end of the inactive track, or of the active one if it doesn't fit
++        val needed = iconSize + 2 * iconPadding
++        val onInactive = b.right - inactiveStart > needed
++        if (!onInactive && activeEnd - b.left <= needed) return
++        val end = (if (onInactive) b.right.toFloat() else activeEnd) - iconPadding
++        val icon = icons[if (fraction <= .2f) 0 else if (fraction >= .8f) 2 else 1]
++        icon.setTint(if (onInactive) colors.onSurface else colors.onPrimary)
++        icon.setBounds(0, 0, iconSize, iconSize)
++        canvas.save()
++        canvas.translate(end - iconSize, cy - iconSize * scale / 2)
++        canvas.scale(1f, scale)
++        icon.draw(canvas)
++        canvas.restore()
++    }
++
++    private fun drawTrack(
++        canvas: Canvas,
++        left: Float,
++        right: Float,
++        cy: Float,
++        half: Float,
++        roundStart: Boolean,
++        color: Int,
++    ) {
++        if (right <= left) return
++        // Only the outer corners are visible, the inner ones are cut straight
++        val r = minOf(outerRadius, half)
++        paint.color = color
++        canvas.save()
++        canvas.clipRect(left, cy - half, right, cy + half)
++        canvas.drawRoundRect(
++            if (roundStart) left else left - r, cy - half,
++            if (roundStart) right + r else right, cy + half, r, r, paint)
++        canvas.restore()
++    }
++
++    override fun setAlpha(alpha: Int) {}
++
++    override fun setColorFilter(colorFilter: ColorFilter?) {}
++
++    @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/settings/brightness/ui/binder/BrightnessMirrorInflater.kt b/packages/SystemUI/src/com/android/systemui/settings/brightness/ui/binder/BrightnessMirrorInflater.kt
+index cebc59bdd..bd014316b 100644
+--- a/packages/SystemUI/src/com/android/systemui/settings/brightness/ui/binder/BrightnessMirrorInflater.kt
++++ b/packages/SystemUI/src/com/android/systemui/settings/brightness/ui/binder/BrightnessMirrorInflater.kt
+@@ -44,6 +44,7 @@ object BrightnessMirrorInflater {
+                     )
+                 }
+         val sliderController = sliderControllerFactory.create(context, frame)
++        sliderController.setAutoButtonInteractive(false)
+         sliderController.init()
+         frame.addView(
+             sliderController.rootView,
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/policy/BrightnessMirrorController.java b/packages/SystemUI/src/com/android/systemui/statusbar/policy/BrightnessMirrorController.java
+index 7d920eab7..c13472719 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/policy/BrightnessMirrorController.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/policy/BrightnessMirrorController.java
+@@ -140,6 +140,7 @@ public class BrightnessMirrorController implements MirrorController {
+         Context context = mBrightnessMirror.getContext();
+         BrightnessSliderController controller = mToggleSliderFactory.create(context,
+                 mBrightnessMirror);
++        controller.setAutoButtonInteractive(false);
+         controller.init();
+ 
+         mBrightnessMirror.addView(controller.getRootView(), ViewGroup.LayoutParams.MATCH_PARENT,
