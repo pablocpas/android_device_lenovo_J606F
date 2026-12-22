@@ -1,6 +1,6 @@
 # LineageOS 23.2 device tree for the Lenovo Tab P11 (TB-J606F)
 
-Unofficial, work in progress. Snapshot of a working base before the optimization phase.
+Unofficial, work in progress.
 
 | | |
 |---|---|
@@ -48,18 +48,16 @@ video or Venus crashes with Widevine L1. Devices on Codec2 do not use this path.
 
 ## Status
 
-Works with the stock kernel: display, touch and pen, Wi-Fi, audio, both cameras (photo),
-charging, Widevine L1 (with the patch above). Not checked yet: Bluetooth, sensors, video
-recording and flash.
+Releases use the 4.19.325 kernel (`J606F_KERNEL=4.19.325`).
 
-Kernel 4.19.325: tested only booted from RAM (`fastboot boot`). Display, touch, Wi-Fi,
-USB-C, audio and both cameras work; the ported Lenovo charging logic (cycle-based voltage
-maintenance, warm limit, charging pause) is not validated yet.
+Working: display, touch and pen, Wi-Fi, Bluetooth audio (SBC, AAC, aptX, aptX HD), speakers,
+both cameras, flashlight, vibration, USB-C, charging, Widevine L1 (with the patch above).
 
-Known issues: recovery rotated 180 degrees, volume keys swapped in recovery, dock
-keyboard charging modes not ported.
+Not confirmed on hardware yet:
 
-## Not to do on this device
+- microSD: the driver for the BH201 bridge was missing up to the 20261110 release. It is now in
+  the kernel, but nobody has tested it with a card.
+- LDAC. The dock keyboard charging modes are not ported.
 
-Never run `fastboot flashing lock` with this ROM. Do not touch `persist`, `modemst1`,
-`modemst2`, `fsg` or `fsc`.
+Known issue: some users get 0 Wi-Fi networks after installing
+([#4](https://github.com/pablocpas/android_device_lenovo_J606F/issues/4)). Cause unknown.
