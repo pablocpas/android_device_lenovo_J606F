@@ -33,13 +33,24 @@ on early-init
     write /proc/sys/kernel/sched_boost 1
 
 on init
-    write /dev/stune/foreground/schedtune.sched_boost_no_override 1
-    write /dev/stune/top-app/schedtune.sched_boost_no_override 1
-    write /dev/stune/schedtune.colocate 0
-    write /dev/stune/background/schedtune.colocate 0
-    write /dev/stune/system-background/schedtune.colocate 0
-    write /dev/stune/foreground/schedtune.colocate 0
-    write /dev/stune/top-app/schedtune.colocate 1
+    # WALT + UtilClamp: lo que hacia schedtune, en el controlador cpu.
+    # colocate va antes de que entre ninguna tarea: el kernel solo lo admite una vez
+    write /dev/cpuctl/top-app/cpu.uclamp.colocate 1
+    write /dev/cpuctl/top-app/cpu.uclamp.sched_boost_no_override 1
+    write /dev/cpuctl/foreground/cpu.uclamp.sched_boost_no_override 1
+    write /dev/cpuctl/foreground_window/cpu.uclamp.sched_boost_no_override 1
+    # Con schedtune todas las tareas competian juntas; en grupos hace falta un peso
+    # para que el segundo plano no se lleve la mitad de una CPU disputada
+    write /dev/cpuctl/top-app/cpu.shares 20480
+    write /dev/cpuctl/foreground/cpu.shares 20480
+    write /dev/cpuctl/foreground_window/cpu.shares 20480
+    write /dev/cpuctl/system/cpu.shares 20480
+    write /dev/cpuctl/rt/cpu.shares 20480
+    write /dev/cpuctl/camera-daemon/cpu.shares 20480
+    write /dev/cpuctl/nnapi-hal/cpu.shares 20480
+    write /dev/cpuctl/system-background/cpu.shares 1024
+    write /dev/cpuctl/background/cpu.shares 1024
+    write /dev/cpuctl/dex2oat/cpu.shares 512
     #Moving to init as this is needed for qseecomd
     wait /dev/block/platform/soc/${ro.boot.bootdevice}
     symlink /dev/block/platform/soc/${ro.boot.bootdevice} /dev/block/bootdevice

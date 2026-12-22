@@ -32,3 +32,4 @@ persist.settings.large_screen_opt.enabled=true
 # Renderizado: SkiaGL. En esta GPU (Adreno 610) SkiaVK midio peor
 # (frnikho: p50 28 ms frente a 11-12 ms por frame en Ajustes)
 debug.hwui.renderer=skiagl
+debug.hwui.use_hint_manager=true

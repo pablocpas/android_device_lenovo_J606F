@@ -14,10 +14,11 @@ on property:vendor.post_boot.parsed=1
     # libperfmgr empieza a procesar hints cuando post_boot ha fijado frecuencias y planificador
     setprop vendor.powerhal.init 1
 
-    # WALT + schedtune: la app en primer plano prefiere nucleos rapidos y libres
-    write /dev/stune/top-app/schedtune.boost 10
-    write /dev/stune/top-app/schedtune.prefer_idle 1
-    write /dev/stune/foreground/schedtune.prefer_idle 1
+    # WALT + UtilClamp: la app en primer plano prefiere nucleos rapidos y libres
+    write /dev/cpuctl/top-app/cpu.uclamp.min 10
+    write /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/foreground/cpu.uclamp.latency_sensitive 1
+    write /dev/cpuctl/foreground_window/cpu.uclamp.latency_sensitive 1
 
     # zram: leer una sola pagina por fallo (page-cluster=3 es para discos)
     write /proc/sys/vm/page-cluster 0

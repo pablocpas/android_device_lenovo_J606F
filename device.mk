@@ -302,7 +302,15 @@ PRODUCT_SOONG_NAMESPACES += \
 $(call soong_config_set,power_libperfmgr,mode_extension_lib,//$(LOCAL_PATH)/power:libpowermode-ext-j606f)
 
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/configs/powerhint.json:$(TARGET_COPY_OUT_VENDOR)/etc/powerhint.json
+    $(LOCAL_PATH)/configs/powerhint.json:$(TARGET_COPY_OUT_VENDOR)/etc/powerhint.json \
+    $(LOCAL_PATH)/configs/powerhint-sin-adpf.json:$(TARGET_COPY_OUT_VENDOR)/etc/powerhint-sin-adpf.json
+
+# UtilClamp: con first_api_level 29 Android usa los perfiles de schedtune, que este
+# kernel ya no tiene. cgroups.json lo hace opcional (sin el, init falla) y
+# task_profiles.json lleva las apps a /dev/cpuctl.
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/cgroups.json:$(TARGET_COPY_OUT_VENDOR)/etc/cgroups.json \
+    $(LOCAL_PATH)/configs/task_profiles.json:$(TARGET_COPY_OUT_VENDOR)/etc/task_profiles.json
 
 # Seccomp policy
 PRODUCT_COPY_FILES += \
