@@ -57,6 +57,9 @@ Not confirmed on hardware yet:
 
 - `frameworks/base/0060`: View based quick settings with the look of the new ones. The Compose panel of
   Android 16 drops many more frames on this tablet.
+- `frameworks/base/0061`: quick settings tiles are no longer selected when the panel reaches full
+  expansion. Upstream does it only to make the labels marquee, which 0060 replaces with an
+  ellipsis. On the tablet, panel jank went from 4.34 % to 3.63 % of frames.
 - microSD: the driver for the BH201 bridge was missing up to the 20261110 release. It is now in
   the kernel, but nobody has tested it with a card.
 - LDAC. The dock keyboard charging modes are not ported.
