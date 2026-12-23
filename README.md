@@ -60,6 +60,9 @@ Not confirmed on hardware yet:
 - `frameworks/base/0061`: quick settings tiles are no longer selected when the panel reaches full
   expansion. Upstream does it only to make the labels marquee, which 0060 replaces with an
   ellipsis. On the tablet, panel jank went from 4.34 % to 3.63 % of frames.
+- `frameworks/base/0062`: SystemUI gets the HWUI memory policy of apps. As a persistent process it
+  dropped every GPU texture of the shade each time the shade closed (TRIM_MEMORY_UI_HIDDEN) and
+  after 1-10 s without drawing, so each opening uploaded about 10 MB again and missed frames.
 - microSD: the driver for the BH201 bridge was missing up to the 20261110 release. It is now in
   the kernel, but nobody has tested it with a card.
 - LDAC. The dock keyboard charging modes are not ported.
