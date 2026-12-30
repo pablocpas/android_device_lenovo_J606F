@@ -139,12 +139,17 @@ ro.frp.pst=/dev/block/bootdevice/by-name/frp
 # Graphics
 debug.sf.enable_adpf_cpu_hint=true
 debug.sf.enable_advanced_sf_phase_offset=1
-debug.sf.high_fps_late_sf_phase_offset_ns=-5000000
-debug.sf.high_fps_early_phase_offset_ns=-5000000
-debug.sf.high_fps_early_gl_phase_offset_ns=-5000000
-debug.sf.high_fps_late_app_phase_offset_ns=1000000
 debug.sf.hw=0
 debug.sf.latch_unsignaled=1
+# Tiempos del Pixel 4a (sunfish). Incompatibles con debug.sf.*_phase_offset_ns:
+# si queda alguna definida, SurfaceFlinger aborta al arrancar (validateSysprops)
+debug.sf.use_phase_offsets_as_durations=1
+debug.sf.late.sf.duration=10500000
+debug.sf.late.app.duration=20500000
+debug.sf.early.sf.duration=21000000
+debug.sf.early.app.duration=16500000
+debug.sf.earlyGl.sf.duration=13500000
+debug.sf.earlyGl.app.duration=21000000
 persist.sys.sf.color_mode=9
 persist.sys.sf.color_saturation=1.0
 ro.hardware.egl=adreno
