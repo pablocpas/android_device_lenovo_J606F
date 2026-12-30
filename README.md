@@ -60,6 +60,10 @@ Not confirmed on hardware yet:
 - `frameworks/base/0061`: quick settings tiles are no longer selected when the panel reaches full
   expansion. Upstream does it only to make the labels marquee, which 0060 replaces with an
   ellipsis. On the tablet, panel jank went from 4.34 % to 3.63 % of frames.
+- `frameworks/base/0062`: the shade window is shown when the finger touches the status bar, and the
+  notifications are drawn one by one while they are still transparent, instead of doing each of
+  those in a single frame. The same change made on the SystemUI.apk of the 20261228-r2 release
+  dropped 0 frames in 112 openings, against 50 without it. This source version has not been built yet.
 - microSD: the driver for the BH201 bridge was missing up to the 20261110 release. It is now in
   the kernel, but nobody has tested it with a card.
 - LDAC. The dock keyboard charging modes are not ported.

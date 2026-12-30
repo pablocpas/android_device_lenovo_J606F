@@ -1,0 +1,304 @@
+diff --git a/packages/SystemUI/src/com/android/systemui/shade/NotificationPanelViewController.java b/packages/SystemUI/src/com/android/systemui/shade/NotificationPanelViewController.java
+index 7f49659..0a852b2 100644
+--- a/packages/SystemUI/src/com/android/systemui/shade/NotificationPanelViewController.java
++++ b/packages/SystemUI/src/com/android/systemui/shade/NotificationPanelViewController.java
+@@ -361,6 +361,7 @@ public final class NotificationPanelViewController implements
+     private final UnlockedScreenOffAnimationController mUnlockedScreenOffAnimationController;
+     private TrackingStartedListener mTrackingStartedListener;
+     private OpenCloseListener mOpenCloseListener;
++    private boolean mPreparedToOpen;
+     private GestureRecorder mGestureRecorder;
+ 
+     private boolean mDozing;
+@@ -2884,8 +2885,36 @@ public final class NotificationPanelViewController implements
+         }
+     }
+ 
++    /**
++     * Shows the shade window as soon as a finger touches the status bar. Making it visible takes
++     * longer than a frame, and doing it when the finger starts to move delays the first frame of
++     * the opening. Nothing is seen until then because the panel itself is still hidden.
++     */
++    private void prepareToOpen() {
++        if (SceneContainerFlag.isEnabled() || mBarState != SHADE || isKeyguardShowing()
++                || mKeyguardStateController.isShowing()) {
++            return;
++        }
++        mPreparedToOpen = true;
++        mNotificationShadeWindowController.prepareToOpen();
++    }
++
++    /** Hides the shade window again if the gesture has ended without opening the shade. */
++    private void cancelPrepareToOpen() {
++        if (!mPreparedToOpen) {
++            return;
++        }
++        mPreparedToOpen = false;
++        if (mCurrentPanelState == STATE_CLOSED && mHeightAnimator == null
++                && mExpandedFraction == 0f) {
++            updateExpansionAndVisibility();
++            mNotificationShadeWindowController.setPanelVisible(false);
++        }
++    }
++
+     private void startOpening(MotionEvent event) {
+         updateExpansionAndVisibility();
++        prepareToOpen();
+         //TODO: keyguard opens QS a different way; log that too?
+ 
+         // Log the position of the swipe that opened the panel
+@@ -3368,6 +3397,11 @@ public final class NotificationPanelViewController implements
+             return mTouchHandler.onTouchEvent(event);
+         } finally {
+             mUseExternalTouch = false;
++            int action = event.getActionMasked();
++            if (mPreparedToOpen && (action == MotionEvent.ACTION_UP
++                    || action == MotionEvent.ACTION_CANCEL)) {
++                mView.post(this::cancelPrepareToOpen);
++            }
+         }
+     }
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/shade/NotificationShadeWindowControllerImpl.java b/packages/SystemUI/src/com/android/systemui/shade/NotificationShadeWindowControllerImpl.java
+index 2809fb7..c290cf1 100644
+--- a/packages/SystemUI/src/com/android/systemui/shade/NotificationShadeWindowControllerImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/shade/NotificationShadeWindowControllerImpl.java
+@@ -779,6 +779,15 @@ public class NotificationShadeWindowControllerImpl implements NotificationShadeW
+         apply(mCurrentState);
+     }
+ 
++    @Override
++    public void prepareToOpen() {
++        if (mCurrentState.panelVisible) {
++            return;
++        }
++        mCurrentState.panelVisible = true;
++        apply(mCurrentState);
++    }
++
+     @Override
+     public void setPanelVisible(boolean visible) {
+         if (mCurrentState.panelVisible == visible
+diff --git a/packages/SystemUI/src/com/android/systemui/shade/ShadeHeaderController.kt b/packages/SystemUI/src/com/android/systemui/shade/ShadeHeaderController.kt
+index 5ab6a26..9894454 100644
+--- a/packages/SystemUI/src/com/android/systemui/shade/ShadeHeaderController.kt
++++ b/packages/SystemUI/src/com/android/systemui/shade/ShadeHeaderController.kt
+@@ -76,6 +76,7 @@ import com.android.systemui.shade.shared.flag.ShadeWindowGoesAround
+ import com.android.systemui.statusbar.core.NewStatusBarIcons
+ import com.android.systemui.statusbar.core.RudimentaryBattery
+ import com.android.systemui.statusbar.data.repository.StatusBarContentInsetsProviderStore
++import com.android.systemui.statusbar.notification.stack.StackScrollAlgorithm
+ import com.android.systemui.statusbar.phone.StatusBarLocation
+ import com.android.systemui.statusbar.phone.StatusIconContainer
+ import com.android.systemui.statusbar.phone.StatusOverlayHoverListenerFactory
+@@ -239,7 +240,13 @@ constructor(
+     var shadeExpandedFraction = -1f
+         set(value) {
+             if (qsVisible && field != value) {
+-                header.alpha = ShadeInterpolation.getContentAlpha(value)
++                var alpha = ShadeInterpolation.getContentAlpha(value)
++                if (alpha == 0f && field > 0f && value > field) {
++                    // Opening: draw the header before it can be seen, see
++                    // StackScrollAlgorithm#spreadFirstDraw.
++                    alpha = StackScrollAlgorithm.FIRST_DRAW_ALPHA
++                }
++                header.alpha = alpha
+                 field = value
+                 updateIgnoredSlots()
+             }
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/NotificationShadeWindowController.java b/packages/SystemUI/src/com/android/systemui/statusbar/NotificationShadeWindowController.java
+index 10a819f..9178227 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/NotificationShadeWindowController.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/NotificationShadeWindowController.java
+@@ -80,6 +80,12 @@ public interface NotificationShadeWindowController extends RemoteInputController
+     /** Sets the state of whether the notification shade panel is currently visible or not. */
+     default void setPanelVisible(boolean visible) {}
+ 
++    /**
++     * Shows the shade window, still empty and without taking the focus, because a finger is on the
++     * status bar and the shade may open. Undone by {@link #setPanelVisible(boolean)}.
++     */
++    default void prepareToOpen() {}
++
+     /** Sets the state of whether the notification shade is focusable or not. */
+     default void setNotificationShadeFocusable(boolean focusable) {}
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/AmbientState.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/AmbientState.java
+index 942c2a8..18d6ec1 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/AmbientState.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/AmbientState.java
+@@ -27,6 +27,7 @@ import android.util.MathUtils;
+ import androidx.annotation.VisibleForTesting;
+ 
+ import com.android.systemui.Dumpable;
++import com.android.systemui.animation.ShadeInterpolation;
+ import com.android.systemui.dagger.SysUISingleton;
+ import com.android.systemui.dump.DumpManager;
+ import com.android.systemui.res.R;
+@@ -159,6 +160,9 @@ public class AmbientState implements Dumpable {
+     /** Fraction of shade expansion. */
+     private float mExpansionFraction;
+ 
++    /** See {@link #nextFirstDrawStep()}. */
++    private int mFirstDrawStep;
++
+     /** Fraction of QS expansion. 0 when in shade, 1 when in QS. */
+     private float mQsExpansionFraction;
+ 
+@@ -229,6 +233,19 @@ public class AmbientState implements Dumpable {
+      */
+     public void setExpansionFraction(float expansionFraction) {
+         mExpansionFraction = expansionFraction;
++        if (expansionFraction == 0f) {
++            mFirstDrawStep = 0;
++        } else if (ShadeInterpolation.getContentAlpha(expansionFraction) > 0f) {
++            mFirstDrawStep = -1;
++        }
++    }
++
++    /**
++     * Number of frames drawn since the shade started to open, while its content is still fully
++     * transparent; -1 once it has been seen.
++     */
++    int nextFirstDrawStep() {
++        return mFirstDrawStep < 0 ? -1 : mFirstDrawStep++;
+     }
+ 
+     /**
+@@ -646,6 +663,11 @@ public class AmbientState implements Dumpable {
+         return mStatusBarState == StatusBarState.KEYGUARD;
+     }
+ 
++    /** Whether the notifications are those of the shade, with the device unlocked. */
++    boolean isInUnlockedShade() {
++        return mStatusBarState == StatusBarState.SHADE;
++    }
++
+     public boolean isShowingStackOnLockscreen() {
+         if (SceneContainerFlag.isUnexpectedlyInLegacyMode()) return false;
+         return mShowingStackOnLockscreen;
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationStackScrollLayout.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationStackScrollLayout.java
+index b38d6dd..db6e35c 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationStackScrollLayout.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/NotificationStackScrollLayout.java
+@@ -1051,6 +1051,12 @@ public class NotificationStackScrollLayout
+         }
+     }
+ 
++    /** Whether applyCurrentState() is running with the device unlocked. */
++    private boolean mApplyingShadeState;
++    /** Whether onChildHeightChanged() is left for the end of applyCurrentState(). */
++    private boolean mDeferHeightChanges;
++    private ExpandableView mDeferredHeightChange;
++
+     private void notifyHeightChangeListener(ExpandableView view) {
+         notifyHeightChangeListener(view, false /* needsAnimation */);
+     }
+@@ -1060,7 +1066,9 @@ public class NotificationStackScrollLayout
+             mOnHeightChangedListener.onHeightChanged(view, needsAnimation);
+         }
+ 
+-        if (mOnHeightChangedRunnable != null) {
++        // It updates how many notifications fit in the lockscreen, which is computed again when the
++        // lockscreen is shown: skip it in every frame of the shade.
++        if (mOnHeightChangedRunnable != null && !mApplyingShadeState) {
+             mOnHeightChangedRunnable.run();
+         }
+     }
+@@ -4902,6 +4910,14 @@ public class NotificationStackScrollLayout
+     }
+ 
+     void onChildHeightChanged(ExpandableView view, boolean needsAnimation) {
++        if (mDeferHeightChanges && !needsAnimation && view != null
++                && !(view instanceof ExpandableNotificationRow r
++                        && (r.isUserLocked() || r.isHeadsUp()))) {
++            if (mDeferredHeightChange == null || view == getFirstChildNotGone()) {
++                mDeferredHeightChange = view;
++            }
++            return;
++        }
+         boolean previouslyNeededAnimation = mAnimateStackYForContentHeightChange;
+         if (needsAnimation) {
+             mAnimateStackYForContentHeightChange = true;
+@@ -5061,11 +5077,21 @@ public class NotificationStackScrollLayout
+     }
+ 
+     private void applyCurrentState() {
++        // Several children can change their height here; update the height of the content once.
++        mApplyingShadeState = mStatusBarState == StatusBarState.SHADE;
++        mDeferHeightChanges = mApplyingShadeState;
+         int numChildren = getChildCount();
+         for (int i = 0; i < numChildren; i++) {
+             ExpandableView child = getChildAtIndex(i);
+             child.applyViewState();
+         }
++        mDeferHeightChanges = false;
++        if (mDeferredHeightChange != null) {
++            ExpandableView view = mDeferredHeightChange;
++            mDeferredHeightChange = null;
++            onChildHeightChanged(view, false /* needsAnimation */);
++        }
++        mApplyingShadeState = false;
+ 
+         if (mLocationsChangedListener != null) {
+             mLocationsChangedListener.onChildLocationsChanged(collectVisibleLocationsCallable);
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/StackScrollAlgorithm.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/StackScrollAlgorithm.java
+index 918db53..4270781 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/StackScrollAlgorithm.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/StackScrollAlgorithm.java
+@@ -71,6 +71,9 @@ public class StackScrollAlgorithm {
+     private int mCollapsedSize;
+     private boolean mEnableNotificationClipping;
+ 
++    /** Opacity of the views drawn in advance while the shade opens: 1/255, not visible. */
++    public static final float FIRST_DRAW_ALPHA = 0.005f;
++
+     private StackScrollAlgorithmState mTempAlgorithmState = new StackScrollAlgorithmState();
+     private boolean mIsExpanded;
+     private boolean mClipNotificationScrollToTop;
+@@ -151,9 +154,45 @@ public class StackScrollAlgorithm {
+         updateSpeedBumpState(algorithmState, speedBumpIndex);
+         updateShelfState(algorithmState, ambientState);
+         updateAlphaState(algorithmState, ambientState);
++        spreadFirstDraw(algorithmState, ambientState);
+         getNotificationChildrenStates(algorithmState);
+     }
+ 
++    /**
++     * The content of the shade is fully transparent for the first 40 % of the opening, and fully
++     * transparent views are not drawn. All the notifications would then be recorded, uploaded and
++     * put in layers in the same frame, which misses its deadline by far. Add them one by one in the
++     * previous frames instead, with an opacity that cannot be seen.
++     */
++    private void spreadFirstDraw(StackScrollAlgorithmState algorithmState,
++            AmbientState ambientState) {
++        if (SceneContainerFlag.isEnabled() || !ambientState.isInUnlockedShade()
++                || !ambientState.isExpansionChanging()
++                || ambientState.getExpansionFraction() == 0f) {
++            return;
++        }
++        int step = ambientState.nextFirstDrawStep();
++        if (step < 0) {
++            return;
++        }
++        ExpandableView shelf = ambientState.getShelf();
++        ViewState shelfState = shelf == null ? null : shelf.getViewState();
++        if (shelfState != null && shelfState.hidden) {
++            shelfState = null;
++        }
++        int count = algorithmState.visibleChildren.size();
++        for (int i = 0; i < Math.min(step, count); i++) {
++            ViewState state = algorithmState.visibleChildren.get(i).getViewState();
++            if (!state.hidden && state.getAlpha() == 0f && (shelfState == null
++                    || state.getYTranslation() < shelfState.getYTranslation())) {
++                state.setAlpha(FIRST_DRAW_ALPHA);
++            }
++        }
++        if (step >= count && shelfState != null && shelfState.getAlpha() == 0f) {
++            shelfState.setAlpha(FIRST_DRAW_ALPHA);
++        }
++    }
++
+     private static boolean isEmptyShadeView(ExpandableView v) {
+         return v instanceof EmptyShadeView || v instanceof EmptyShadeIconView;
+     }
